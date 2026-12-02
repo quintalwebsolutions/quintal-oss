@@ -24,7 +24,9 @@ import type {
   ValueFromOk,
 } from './types.ts';
 
-export class AsyncResult<TResult extends AnySyncResult> implements ResultDocs<TResult, 'async'> {
+export class AsyncResult<TResult extends AnySyncResult>
+  implements ResultDocs<TResult, 'async'>, PromiseLike<TResult>
+{
   private readonly _promise: Promise<TResult>;
 
   constructor(promise: Promise<TResult>) {
@@ -33,8 +35,8 @@ export class AsyncResult<TResult extends AnySyncResult> implements ResultDocs<TR
 
   // biome-ignore lint/suspicious/noThenProperty: We explicitly want to make this class thenable
   then<TResult1 = TResult, TResult2 = never>(
-    onfulfilled?: (value: TResult) => TResult1 | PromiseLike<TResult1>,
-    onrejected?: (reason: unknown) => TResult2 | PromiseLike<TResult2>,
+    onfulfilled?: ((value: TResult) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined,
   ): Promise<TResult1 | TResult2> {
     return this._promise.then(onfulfilled, onrejected);
   }

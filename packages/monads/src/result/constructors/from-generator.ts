@@ -14,7 +14,7 @@ import type { AnyErr, AnySyncResult } from '../types.ts';
  *   console.log('This is never logged'); // Never reached
  *   return ok(a + b); // Never reached
  * }); // `err('error')`
- * 
+ *
  * @example
  * const result = resultFromGenerator(function* () {
  *   const user = yield* findUser(id); // `Result<User, 'unknown-user'>`
@@ -46,7 +46,7 @@ export function resultFromGenerator<TYield extends AnyErr, TReturn extends AnySy
  *   console.log('This is never logged'); // Never reached
  *   return ok(a + b); // Never reached
  * }); // `AsyncResult` that resolves to `err('error')`
- * 
+ *
  * @example
  * const result = asyncResultFromGenerator(async function* () {
  *   const user = yield* findUser(id); // `AsyncResult<Result<User, 'unknown-user'>>`

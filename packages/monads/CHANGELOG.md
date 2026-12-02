@@ -1,5 +1,11 @@
 # @quintal/monads
 
+## 0.8.1
+
+### Patch Changes
+
+- 2191b8c: Fix `AsyncResult.then` and `AsyncOption.then` signatures to match `PromiseLike.then` (handlers now accept `null | undefined`), and declare both classes as `implements PromiseLike`.
+
 ## 0.8.0
 
 ### Minor Changes

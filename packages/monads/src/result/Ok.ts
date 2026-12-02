@@ -182,4 +182,9 @@ export class Ok<TValue> implements ResultDocs<TValue, 'ok'> {
   serialize() {
     return { type: 'ok', value: this.value } satisfies SerializedOk<TValue>;
   }
+
+  // biome-ignore lint/correctness/useYield: An `ok` never yields, it evaluates straight to its value
+  *[Symbol.iterator](): Generator<never, TValue> {
+    return this.value;
+  }
 }

@@ -18,6 +18,7 @@ import {
   asyncErr,
   asyncNone,
   asyncOk,
+  asyncResultFromGenerator,
   asyncResultFromSerialized,
   asyncResultFromThrowable,
   asyncSome,
@@ -27,6 +28,7 @@ import {
   isAnySyncResult,
   none,
   ok,
+  resultFromGenerator,
   resultFromResults,
   resultFromSerialized,
   resultFromThrowable,
@@ -3076,6 +3078,279 @@ describe('Result', () => {
     await expect(resultFromResults(slowErr, fastErr).unwrapErr()).resolves.toBe('e1');
     await expect(resultFromResults({ a: slowErr, b: fastErr }).unwrapErr()).resolves.toBe('e1');
   });
+
+  // biome-ignore-start lint/suspicious/useAwait lint/correctness/useYield: `yield*` awaits async results, and some generator functions deliberately yield nothing
+  test('resultFromGenerator unwraps ok results', () => {
+    const unwrapped = resultFromGenerator(function* () {
+      const value1 = yield* okRes1;
+      const value2 = yield* okRes2;
+      const literal = yield* ok1;
+      return ok([value1, value2, literal] as const);
+    });
+    expectTypeOf(unwrapped).toEqualTypeOf<
+      Err<'e1'> | Err<'e2'> | Ok<readonly ['v1', 'v2', 'v1']>
+    >();
+    expect(unwrapped).toStrictEqual(ok(['v1', 'v2', 'v1']));
+
+    // Without any steps, the returned result is passed through
+    const passedThrough = resultFromGenerator(function* () {
+      return okRes1;
+    });
+    expectTypeOf(passedThrough).toEqualTypeOf<Result<'v1', 'e1'>>();
+    expect(passedThrough).toBe(okRes1);
+  });
+
+  test('resultFromGenerator stops at the first err', () => {
+    const afterErr = vi.fn();
+
+    const stopped = resultFromGenerator(function* () {
+      yield* okRes1;
+      const value = yield* errRes2;
+      afterErr(value);
+      yield* err1;
+      return ok(value);
+    });
+    expectTypeOf(stopped).toEqualTypeOf<Err<'e2'> | Err<'e1'> | Ok<'v2'>>();
+    expect(stopped).toStrictEqual(err('e2'));
+    expect(afterErr).not.toHaveBeenCalled();
+
+    // An err that is yielded can't be resumed, so its value is never available
+    const onlyErr = resultFromGenerator(function* () {
+      const value = yield* err1;
+      expectTypeOf(value).toBeNever();
+      return ok(value);
+    });
+    expectTypeOf(onlyErr).toEqualTypeOf<Err<'e1'> | Ok<never>>();
+    expect(onlyErr).toStrictEqual(err('e1'));
+  });
+
+  test('resultFromGenerator includes returned errors in the error type', () => {
+    const run = (limit: number) =>
+      resultFromGenerator(function* () {
+        const value = yield* okRes1;
+        if (limit < 1) return err('too-low' as const);
+        return ok(value);
+      });
+    expectTypeOf(run(0)).toEqualTypeOf<Err<'e1'> | Err<'too-low'> | Ok<'v1'>>();
+    expect(run(0)).toStrictEqual(err('too-low'));
+    expect(run(1)).toStrictEqual(ok('v1'));
+
+    // Annotating the return type accepts the inferred union
+    const annotated = (): Result<'v1', 'e1' | 'too-low'> => run(1);
+    expect(annotated()).toStrictEqual(ok('v1'));
+  });
+
+  test('resultFromGenerator can be nested', () => {
+    const nested = resultFromGenerator(function* () {
+      const inner = yield* resultFromGenerator(function* () {
+        const value = yield* okRes1;
+        return ok(value);
+      });
+      const other = yield* okRes2;
+      return ok([inner, other] as const);
+    });
+    expectTypeOf(nested).toEqualTypeOf<Err<'e1'> | Err<'e2'> | Ok<readonly ['v1', 'v2']>>();
+    expect(nested).toStrictEqual(ok(['v1', 'v2']));
+
+    const failing = resultFromGenerator(function* () {
+      yield* resultFromGenerator(function* () {
+        yield* errRes1;
+        return ok(null);
+      });
+      return ok('unreachable');
+    });
+    expect(failing).toStrictEqual(err('e1'));
+  });
+
+  test('resultFromGenerator runs `finally` blocks when stopping early', () => {
+    const cleanup = vi.fn();
+
+    const stopped = resultFromGenerator(function* () {
+      try {
+        yield* errRes1;
+        return ok('unreachable');
+      } finally {
+        cleanup();
+      }
+    });
+    expect(stopped).toStrictEqual(err('e1'));
+    expect(cleanup).toHaveBeenCalledOnce();
+
+    const finished = resultFromGenerator(function* () {
+      try {
+        return ok(yield* okRes1);
+      } finally {
+        cleanup();
+      }
+    });
+    expect(finished).toStrictEqual(ok('v1'));
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  test('resultFromGenerator does not catch thrown errors', () => {
+    expect(() =>
+      resultFromGenerator(function* () {
+        yield* okRes1;
+        throws();
+        return ok('unreachable');
+      }),
+    ).toThrow(error);
+  });
+
+  test('resultFromGenerator only accepts sync results and generator functions', () => {
+    // biome-ignore lint/correctness/noConstantCondition lint/nursery/noUnnecessaryConditions: allow for test
+    if (false) {
+      // @ts-expect-error the generator function must return a result
+      resultFromGenerator(function* () {
+        yield* okRes1;
+        return 'value';
+      });
+      resultFromGenerator(function* () {
+        // @ts-expect-error async results can't be unwrapped in a sync generator, use `asyncResultFromGenerator`
+        yield* asyncOkRes1;
+        return ok(1);
+      });
+      // @ts-expect-error only errors can be yielded
+      resultFromGenerator(function* () {
+        yield ok1;
+        return ok1;
+      });
+      // @ts-expect-error async generator functions need `asyncResultFromGenerator`
+      resultFromGenerator(async function* () {
+        yield* okRes1;
+        return ok1;
+      });
+      // @ts-expect-error a regular function is not a generator function
+      resultFromGenerator(() => ok1);
+    }
+  });
+
+  test('results remain comparable now that they are iterable', () => {
+    // An ok has nothing to iterate over, an err yields itself
+    expect([...ok1]).toEqual([]);
+    expect([...err1]).toStrictEqual([err1]);
+
+    // Equality matchers iterate over iterables, so they must still tell results apart
+    expect(ok1).toStrictEqual(ok('v1'));
+    expect(ok1).not.toStrictEqual(ok2);
+    expect(err1).toStrictEqual(err('e1'));
+    expect(err1).not.toStrictEqual(err2);
+    expect(ok1).not.toStrictEqual(err('v1'));
+    expect([ok1, err1]).not.toStrictEqual([ok1, err2]);
+    expect({ result: err({ type: 'e1' }) }).not.toStrictEqual({ result: err({ type: 'e2' }) });
+  });
+
+  test('asyncResultFromGenerator unwraps sync and async ok results', async () => {
+    const unwrapped = asyncResultFromGenerator(async function* () {
+      const value1 = yield* asyncOkRes1;
+      const value2 = yield* okRes2;
+      const value3 = yield* asyncOk2;
+      return ok([value1, value2, value3] as const);
+    });
+    expectTypeOf(unwrapped).toEqualTypeOf<
+      AsyncResult<Err<'e1'> | Err<'e2'> | Ok<readonly ['v1', 'v2', 'v2']>>
+    >();
+    expect(isAnyAsyncResult(unwrapped)).toBe(true);
+    await expect(unwrapped).resolves.toStrictEqual(ok(['v1', 'v2', 'v2']));
+
+    // Promises of results are unwrapped by waiting for them first
+    const awaited = asyncResultFromGenerator(async function* () {
+      const value = yield* await Promise.resolve(okRes1);
+      return ok(value);
+    });
+    expectTypeOf(awaited).toEqualTypeOf<AsyncResult<Err<'e1'> | Ok<'v1'>>>();
+    await expect(awaited).resolves.toStrictEqual(ok('v1'));
+  });
+
+  test('asyncResultFromGenerator stops at the first err', async () => {
+    const afterErr = vi.fn();
+
+    const fromAsync = asyncResultFromGenerator(async function* () {
+      yield* asyncOkRes1;
+      const value = yield* asyncErr2;
+      afterErr(value);
+      return ok(value);
+    });
+    expectTypeOf(fromAsync).toEqualTypeOf<AsyncResult<Err<'e1'> | Err<'e2'> | Ok<never>>>();
+    await expect(fromAsync).resolves.toStrictEqual(err('e2'));
+
+    const fromSync = asyncResultFromGenerator(async function* () {
+      yield* await Promise.resolve(errRes1);
+      afterErr();
+      return ok('unreachable');
+    });
+    await expect(fromSync).resolves.toStrictEqual(err('e1'));
+    expect(afterErr).not.toHaveBeenCalled();
+  });
+
+  test('asyncResultFromGenerator includes returned results in the result type', async () => {
+    const run = (limit: number) =>
+      asyncResultFromGenerator(async function* () {
+        const value = yield* okRes1;
+        if (limit < 1) return err('too-low' as const);
+        if (limit < 2) return asyncOkRes2;
+        return ok(value);
+      });
+    expectTypeOf(run(0)).toEqualTypeOf<
+      AsyncResult<Err<'e1'> | Err<'too-low'> | Result<'v2', 'e2'> | Ok<'v1'>>
+    >();
+    await expect(run(0)).resolves.toStrictEqual(err('too-low'));
+    await expect(run(1)).resolves.toStrictEqual(ok('v2'));
+    await expect(run(2)).resolves.toStrictEqual(ok('v1'));
+  });
+
+  test('asyncResultFromGenerator waits for `finally` blocks when stopping early', async () => {
+    const cleanedUp: string[] = [];
+
+    const stopped = asyncResultFromGenerator(async function* () {
+      try {
+        yield* asyncErrRes1;
+        return ok('unreachable');
+      } finally {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        cleanedUp.push('finally');
+      }
+    });
+    await expect(stopped).resolves.toStrictEqual(err('e1'));
+    expect(cleanedUp).toEqual(['finally']);
+  });
+
+  test('asyncResultFromGenerator does not catch thrown errors', async () => {
+    const throwing = asyncResultFromGenerator(async function* () {
+      yield* asyncOkRes1;
+      await throwsAsync();
+      return ok('unreachable');
+    });
+    await expect(throwing).rejects.toBe(error);
+
+    const throwingSync = asyncResultFromGenerator(async function* () {
+      throws();
+      return ok('unreachable');
+    });
+    await expect(throwingSync).rejects.toBe(error);
+  });
+
+  test('asyncResultFromGenerator only accepts generator functions that return results', () => {
+    // biome-ignore lint/correctness/noConstantCondition lint/nursery/noUnnecessaryConditions: allow for test
+    if (false) {
+      // @ts-expect-error the async generator function must return a result
+      asyncResultFromGenerator(async function* () {
+        yield* asyncOkRes1;
+        return 'value';
+      });
+      // @ts-expect-error only errors can be yielded
+      asyncResultFromGenerator(async function* () {
+        yield asyncOk1;
+        return ok1;
+      });
+      // @ts-expect-error sync generator functions need `resultFromGenerator`
+      asyncResultFromGenerator(function* () {
+        yield* okRes1;
+        return ok1;
+      });
+    }
+  });
+  // biome-ignore-end lint/suspicious/useAwait lint/correctness/useYield: `yield*` awaits async results, and some generator functions deliberately yield nothing
 });
 
 describe('PromiseLike compatibility', () => {

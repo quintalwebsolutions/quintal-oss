@@ -4,6 +4,7 @@ import type { AsyncResult } from './AsyncResult.ts';
 import type { Err } from './Err.ts';
 import type { Ok } from './Ok.ts';
 import type {
+  AnyErr,
   AnyResult,
   AnySyncResult,
   AsyncErr,
@@ -652,6 +653,43 @@ export type ResultDocs<TValue, TResultVariant extends ResultVariant> = {
           SerializedErr<ValueFromErr<TValue>>
         >
       >;
+    }
+  >;
+  /**
+   * Emulates Rust's question mark operator (`?`). Use `yield*` on a result inside of a generator
+   * function passed to `resultFromGenerator` to unwrap it: an `ok` evaluates to its value, while
+   * an `err` stops the generator function early and becomes the returned result.
+   *
+   * Calling `yield*` on an async result requires an async generator function passed to
+   * `asyncResultFromGenerator`. An async result can't be unwrapped in a sync generator function.
+   *
+   * @example
+   * const result = resultFromGenerator(function* () {
+   *   const a = yield* ok(1); // `a` is `1`
+   *   const b = yield* err('error'); // Returns `err('error')` here
+   *   return ok(a + b); // Never reached
+   * }); // `err('error')`
+   *
+   * const asyncResult = asyncResultFromGenerator(async function* () {
+   *   const a = yield* asyncOk(1); // `a` is `1`
+   *   const b = yield* ok(2); // Sync results can be unwrapped as well, `b` is `2`
+   *   return ok(a + b);
+   * }); // `asyncOk(3)`
+   */
+  [Symbol.iterator]?: EvaluateResultVariant<
+    TResultVariant,
+    {
+      ok: () => Generator<never, TValue>;
+      err: () => Generator<Err<TValue>, never>;
+      async: never;
+    }
+  >;
+  [Symbol.asyncIterator]?: EvaluateResultVariant<
+    TResultVariant,
+    {
+      ok: never;
+      err: never;
+      async: () => AsyncGenerator<Extract<TValue, AnyErr>, ValueFromOk<TValue>>;
     }
   >;
   // #endregion

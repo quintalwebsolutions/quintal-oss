@@ -105,10 +105,11 @@ export const workspace: Workspace = {
       ],
       roadmap: [
         { checked: true, text: 'Serialize and deserialize monads for API usage' },
-        { text: 'Fully implement the Option monad (must be done before v1)' },
         {
+          checked: true,
           text: "Find a nice way to emulate [Rust's question mark syntax](https://doc.rust-lang.org/std/result/#the-question-mark-operator-)",
         },
+        { text: 'Fully implement the Option monad (must be done before v1)' },
         {
           text: "Write docs on [Rust's must-use property](https://doc.rust-lang.org/std/result/#results-must-be-used)",
         },

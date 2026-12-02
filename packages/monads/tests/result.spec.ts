@@ -3077,3 +3077,12 @@ describe('Result', () => {
     await expect(resultFromResults({ a: slowErr, b: fastErr }).unwrapErr()).resolves.toBe('e1');
   });
 });
+
+describe('PromiseLike compatibility', () => {
+  it('AsyncResult and AsyncOption are assignable to PromiseLike', async () => {
+    const result: PromiseLike<Ok<number>> = asyncOk(1);
+    const option: PromiseLike<Some<number>> = asyncSome(1);
+    expect(await result.then(null, null)).toEqual(ok(1));
+    expect(await option.then(undefined, undefined)).toEqual(some(1));
+  });
+});

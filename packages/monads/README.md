@@ -29,8 +29,8 @@ A collection of monads (Result, Option) for TypeScript, inspired by [the Rust pr
 The following features are planned for future releases:
 
 - [x] Serialize and deserialize monads for API usage
+- [x] Find a nice way to emulate [Rust's question mark syntax](https://doc.rust-lang.org/std/result/#the-question-mark-operator-)
 - [ ] Fully implement the Option monad (must be done before v1)
-- [ ] Find a nice way to emulate [Rust's question mark syntax](https://doc.rust-lang.org/std/result/#the-question-mark-operator-)
 - [ ] Write docs on [Rust's must-use property](https://doc.rust-lang.org/std/result/#results-must-be-used)
 
 ## Table of Contents
@@ -206,6 +206,7 @@ There are a few ways to initialize a `Result`, each with a different set of use 
 - If you are unsure that an external function you're using might throw an error, you can use the `resultFromThrowable(() => value)` or `asyncResultFromThrowable(async () => value)` functions. These functions return a `Result` with the return type of the function as value, and `unknown` as the error type, just in case it unexpectedly throws an error while executing. To get a typed error instead of `unknown`, pass a second argument that maps the caught error: `resultFromThrowable(() => value, (e) => ({ type: 'my-error', cause: e }))`. This mapper should not throw itself: if it does, that error is not caught.
 - To type a function that returns an async result, use the `AsyncResultOf<TValue, TError>` shorthand for `AsyncResult<Result<TValue, TError>>`.
 - If you have serialized a `Result` and want to deserialize it, you can use `resultFromSerialized` or `asyncResultFromSerialized`.
+- If you have several dependent steps that each return a result, use `resultFromGenerator(function* () { ... })` or `asyncResultFromGenerator(async function* () { ... })`. Inside, `yield*` unwraps a result: an `ok` evaluates to its value, while an `err` stops the function early and becomes the returned result. This emulates Rust's question mark operator (`?`).
 - If you have a set of results you'd like to combine into one, use the `resultFromResults` utility function. This either returns a result with all given result values, or the first encountered error (by position, not time). `resultFromResults` supports three shapes:
   - Tuple form: `resultFromResults(resultA, resultB, ...)` returns a tuple of values. Accepts results, async results, and result promises.
   - Record form: `resultFromResults({ a: resultA, b: resultB })` returns a record with the same keys, which saves you from positional destructuring. Accepts results, async results, and result promises for a record with known keys. A record with unknown keys (e.g. `Record<string, Result>`) can only hold sync results.
@@ -259,8 +260,9 @@ Because we are not actually working with Rust, we are missing some essential syn
 
 - `match` allows you to pattern match on both variants of a `Result`.
 - `serialize` reduces the `Result` object to a simple, type-safe object literal.
+- `yield*` inside of `resultFromGenerator` and `asyncResultFromGenerator` early returns on `err`, emulating Rust's question mark operator (`?`).
 
-> If you have an idea on how to approach emulating Rust's [question mark syntax](https://doc.rust-lang.org/std/result/#the-question-mark-operator-), [if let syntax](https://doc.rust-lang.org/rust-by-example/flow_control/if_let.html), or other Rust language features that are not easily achieved in Typescript, feel free to [open an issue](https://github.com/quintalwebsolutions/quintal-oss/issues/new).
+> If you have an idea on how to approach emulating Rust's [if let syntax](https://doc.rust-lang.org/rust-by-example/flow_control/if_let.html), or other Rust language features that are not easily achieved in Typescript, feel free to [open an issue](https://github.com/quintalwebsolutions/quintal-oss/issues/new).
 
 ## Option
 

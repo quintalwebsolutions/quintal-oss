@@ -1,6 +1,7 @@
 // biome-ignore lint/performance/noBarrelFile: Entrypoint for Result monad
 export { AsyncResult } from './AsyncResult.ts';
 export { asyncErr, err } from './constructors/err.ts';
+export { asyncResultFromGenerator, resultFromGenerator } from './constructors/from-generator.ts';
 export { resultFromResults } from './constructors/from-results.ts';
 export { asyncResultFromSerialized, resultFromSerialized } from './constructors/from-serialized.ts';
 export { asyncResultFromThrowable, resultFromThrowable } from './constructors/from-throwable.ts';

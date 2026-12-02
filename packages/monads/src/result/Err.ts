@@ -152,4 +152,9 @@ export class Err<TError> implements ResultDocs<TError, 'err'> {
   serialize() {
     return { type: 'err', error: this.error } satisfies SerializedErr<TError>;
   }
+
+  *[Symbol.iterator](): Generator<Err<TError>, never> {
+    yield this;
+    return undefined as never;
+  }
 }

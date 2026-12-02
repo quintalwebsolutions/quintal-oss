@@ -12,6 +12,7 @@ import type { Err } from './Err.ts';
 import type { Ok } from './Ok.ts';
 import type { ResultDocs } from './ResultDocs.ts';
 import type {
+  AnyErr,
   AnySyncResult,
   FlattenedResult,
   ResultInput,
@@ -231,5 +232,13 @@ export class AsyncResult<TResult extends AnySyncResult>
       SerializedErr<ValueFromErr<TResult>>
     >;
     return this.then((res) => res.serialize() as Return);
+  }
+
+  [Symbol.asyncIterator]() {
+    type Return = AsyncGenerator<Extract<TResult, AnyErr>, ValueFromOk<TResult>>;
+    const promise = this._promise;
+    return (async function* () {
+      return yield* await promise;
+    })() as Return;
   }
 }

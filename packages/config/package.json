@@ -16,33 +16,19 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/quintalwebsolutions/quintal-oss.git",
+    "url": "https://github.com/quintalwebsolutions/quintal-oss.git",
     "directory": "packages/config"
   },
   "homepage": "https://github.com/quintalwebsolutions/quintal-oss/tree/main/packages/config#readme",
   "bugs": "https://github.com/quintalwebsolutions/quintal-oss/labels/%40quintal%2Fconfig",
-  "type": "module",
-  "main": "./.dist/index.js",
-  "types": "./.dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./.dist/index.d.ts",
-      "default": "./.dist/index.js"
-    }
-  },
   "files": [
-    ".dist"
+    "tsconfig/**",
+    "nextjs.js",
+    "vitest.mjs",
+    "tsdown.mjs"
   ],
-  "sideEffects": false,
   "scripts": {
-    "build": "tsdown",
-    "clean": "shx rm -rf .coverage .coverage-ts .dist .turbo node_modules",
-    "dev": "vitest --watch",
-    "lint": "pnpm lint:fix && pnpm lint:types",
-    "lint:check": "biome ci",
-    "lint:fix": "biome check --write",
-    "lint:types": "tsc --noEmit",
-    "test": "vitest"
+    "clean": "shx rm -rf .turbo node_modules"
   },
   "dependencies": {
     "@arethetypeswrong/core": "0.18.5",

@@ -88,7 +88,7 @@ Everything is validated when `createEnvironment` runs. One error lists every iss
 
 ## Helpers
 
-- `value({ value, schema?, isServerOnly? })`: Validate and transform a single environment value according to a given Zod `schema` (which defaults to `z.string()`, a required string), or mark as server-only. Providing an empty string (`""`) to `value` counts as missing, and fails or falls back to the default.
+- `value({ value, schema?, isServerOnly? })`: Validate and transform a single environment value according to a given Zod `schema` (which defaults to `z.string()`, a required string), and / or mark as server-only. Providing an empty string (`""`) to `value` counts as missing, and fails or falls back to the default.
 - `group({ ... }, { isServerOnly?, refine? })`: Create a nested group of values and mark them all as server-only, or perform cross-value validation using `refine`.
 - `select({ value, key, cases, isServerOnly?, refine? })`: Create a discriminated union of objects with `key` as the discriminator (see [Select](#select)).
 
@@ -117,7 +117,7 @@ export const environment = createEnvironment({
 environment.auth;
 // { provider: 'live'; clientSecret: string } | { provider: 'mock' }
 
-if (environment.auth.provider === 'kinde') environment.auth.clientSecret; // string
+if (environment.auth.provider === 'live') environment.auth.clientSecret; // string
 ```
 
 - Only the selected case is validated. In this example: in `mock` mode, `CLIENT_SECRET` may be missing.
@@ -134,12 +134,12 @@ export const environment = createEnvironment({
   values: group(
     {
       stage: value({ value: process.env.NEXT_PUBLIC_STAGE, schema: z.enum(['preview', 'production']) }),
-      auth: select({ 
-        value: process.env.NEXT_PUBLIC_AUTH_PROVIDER, 
-        key: 'provider', 
+      auth: select({
+        value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
+        key: 'provider',
         cases: {
-          live: group({ clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }) }),
-          mock: group({}), 
+          live: group({ clientSecret: value({ value: process.env.CLIENT_SECRET,isServerOnly: true }) }),
+          mock: group({}),
         },
       }),
       pool: group(

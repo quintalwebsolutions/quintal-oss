@@ -80,13 +80,12 @@ export const workspace: Workspace = {
         { icon: '🔍', text: 'Use Zod to validate and transform environment variables' },
         { icon: '🔒', text: 'Secure environment variables by marking them as server-only' },
         { icon: '📦', text: 'Nest environment variables into groups' },
+        { icon: '🔀', text: 'Switch between sets of variables by mode, typed as a discriminated union' },
+        { icon: '🔗', text: 'Validate rules across variables' },
         { icon: '✅', text: 'ES Modules support' },
         { icon: '⚖️', text: 'Super lightweight (only ~10kb gzipped)' },
         { icon: '🧪', text: '100% test coverage' },
         { icon: '🛡️', text: 'Enjoy full type-safety in every step of the process' },
-      ],
-      examples: [
-        { title: 'Kitchen sink', href: 'https://codesandbox.io/p/sandbox/x2slnv?file=%2Findex.ts' },
       ],
     },
     monads: {

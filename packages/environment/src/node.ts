@@ -51,10 +51,9 @@ export interface SelectNode<TOutput = unknown, TPaths extends string = string>
 }
 
 export type Node = ValueNode | GroupNode | SelectNode;
-export type EnvNode = Node | string | undefined;
-export type EnvValues = { [name: string]: EnvNode };
+export type EnvValues = { [name: string]: Node };
 
-export type UnwrapNode<TNode> = TNode extends NodeBase<infer TOutput, string> ? TOutput : string;
+export type UnwrapNode<TNode> = TNode extends NodeBase<infer TOutput, string> ? TOutput : never;
 export type NodePaths<TNode> = TNode extends NodeBase<unknown, infer TPaths> ? TPaths : never;
 
 export type Prettify<TType> = { [TKey in keyof TType]: TType[TKey] } & {};

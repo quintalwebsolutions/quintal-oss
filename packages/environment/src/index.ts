@@ -1,9 +1,9 @@
 import { type ZodError, type ZodType, z } from 'zod';
 
-import type { EnvNode, GroupNode, Node, SelectNode, UnwrapNode } from './node.ts';
-import { group, toNode } from './nodes/group.ts';
+import type { GroupNode, Node, SelectNode, UnwrapNode } from './node.ts';
+import { group } from './nodes/group.ts';
 
-type CreateEnvironmentOptions<TValues extends EnvNode> = {
+type CreateEnvironmentOptions<TValues extends Node> = {
   /** The environment variables: usually a `group`, but any definition works. */
   values: TValues;
   /**
@@ -91,7 +91,7 @@ function guard<TData>(
 function withRefine(schema: ZodType, node: GroupNode | SelectNode, isServer: boolean): ZodType {
   const { refine } = node;
   if (!refine) return schema;
-  
+
   // On the client, a rule that reads a server-only value is skipped.
   const skip = Symbol('skip');
   const onHidden = isServer
@@ -115,7 +115,7 @@ function withRefine(schema: ZodType, node: GroupNode | SelectNode, isServer: boo
  * Validates environment variables and returns them as a typed object.
  * @example createEnvironment({ values: group({ port: value({ value: process.env.PORT, schema: z.coerce.number() }) }) })
  */
-export function createEnvironment<TValues extends EnvNode>({
+export function createEnvironment<TValues extends Node>({
   values,
   isDisabled = false,
   isServer = typeof window === 'undefined',
@@ -128,13 +128,12 @@ export function createEnvironment<TValues extends EnvNode>({
     );
   },
 }: CreateEnvironmentOptions<TValues>): UnwrapNode<TValues> {
-  const root = toNode(values);
   const onHidden = isServer ? undefined : onAccessError;
-  if (isDisabled) return guard(rawOf(root), root, onHidden);
+  if (isDisabled) return guard(rawOf(values), values, onHidden);
 
-  const parsed = schemaOf(root, isServer).safeParse(rawOf(root));
+  const parsed = schemaOf(values, isServer).safeParse(rawOf(values));
   if (!parsed.success) return onValidationError(parsed.error);
-  return guard(parsed.data, root, onHidden);
+  return guard(parsed.data, values, onHidden);
 }
 
 // biome-ignore lint/performance/noBarrelFile: The nodes are part of the public API

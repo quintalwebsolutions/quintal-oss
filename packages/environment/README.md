@@ -29,16 +29,13 @@ Framework-agnostic environment variable validation for TypeScript powered by Zod
 ## Table of Contents
 
 - [Getting Started](#getting-started)
-- [Usage](#usage)
-- [Values](#values)
-  - [Common schemas](#common-schemas)
-- [Server-only values](#server-only-values)
+- [Basic usage](#basic-usage)
+- [Helpers](#helpers)
 - [Select](#select)
 - [Cross-field rules](#cross-field-rules)
-- [Options](#options)
-  - [Skipping validation](#skipping-validation)
-  - [Custom error handling](#custom-error-handling)
-- [Migrating from v2](#migrating-from-v2)
+- [Server-only values](#server-only-values)
+- [Validation error handling](#validation-error-handling)
+- [Skipping validation](#skipping-validation)
 
 ## Getting Started
 
@@ -53,9 +50,9 @@ npm install @quintal/environment
 ```
 
 <!-- END AUTO-GENERATED: Add custom documentation after this comment -->
-## Usage
+## Basic usage
 
-Declare each environment variable once, with its schema. Import the result instead of reading `process.env`.
+Declare each environment variable once, with its schema. Import the validated and type-safe result instead of reading `process.env` directly.
 
 ```ts
 // environment.ts
@@ -64,8 +61,9 @@ import { z } from 'zod';
 
 export const environment = createEnvironment({
   values: group({
-    nodeEnv: process.env.NODE_ENV,
+    nodeEnv: value({ value: process.env.NODE_ENV }),
     port: value({ value: process.env.PORT, schema: z.coerce.number().int().default(3000) }),
+    isMaintenance: value({ value: process.env.MAINTENANCE, schema: z.stringbool().default(false) }),
     database: group({
       url: value({ value: process.env.DATABASE_URL, schema: z.url(), isServerOnly: true }),
     }),
@@ -88,42 +86,15 @@ Everything is validated when `createEnvironment` runs. One error lists every iss
 > [!NOTE]
 > Write `process.env.NAME` out in full. Bundlers like Next.js only inline variables they can see.
 
-## Values
+## Helpers
 
-| Definition | Type |
-| --- | --- |
-| `process.env.NAME` | `string` |
-| `value({ value, schema?, isServerOnly? })` | Output of `schema` (default `z.string()`) |
-| `group({ ... }, { isServerOnly?, refine? })` | Object |
-| `select({ value, key, cases, isServerOnly?, refine? })` | Discriminated union (see [Select](#select)) |
-
-- Every value is required, unless its schema has a default or is optional.
-- Empty strings count as missing: `NAME=` fails or falls back to the default.
-- Any name is allowed. There are no reserved keys.
-
-### Common schemas
-
-```ts
-port: value({ value: process.env.PORT, schema: z.coerce.number().int().default(3000) }),
-isMaintenance: value({ value: process.env.MAINTENANCE, schema: z.stringbool().default(false) }),
-stage: value({ value: process.env.NEXT_PUBLIC_STAGE, schema: z.enum(['preview', 'production']) }),
-baseUrl: value({ value: process.env.NEXT_PUBLIC_BASE_URL, schema: z.url() }),
-apiKey: value({ value: process.env.API_KEY, schema: z.string().optional() }), // string | undefined
-```
-
-## Server-only values
-
-Secrets must never reach the client. Mark them with `isServerOnly: true` on a `value`, `group` or `select`. On the client they are not validated, and reading one throws:
-
-```txt
-❌ Attempted to access server-side environment variable 'database.url' on the client
-```
-
-The server is detected with `typeof window === 'undefined'`. Override it with the `isServer` option.
+- `value({ value, schema?, isServerOnly? })`: Validate and transform a single environment value according to a given Zod `schema` (which defaults to `z.string()`, a required string), or mark as server-only. Providing an empty string (`""`) to `value` counts as missing, and fails or falls back to the default.
+- `group({ ... }, { isServerOnly?, refine? })`: Create a nested group of values and mark them all as server-only, or perform cross-value validation using `refine`.
+- `select({ value, key, cases, isServerOnly?, refine? })`: Create a discriminated union of objects with `key` as the discriminator (see [Select](#select)).
 
 ## Select
 
-Some variables depend on a mode: a real auth provider in production, a mock locally. `select` picks one set of values:
+Some variables depend on a mode, for example: a real auth provider in production, a mock locally. `select` picks one set of values:
 
 ```ts
 import { createEnvironment, group, select, value } from '@quintal/environment';
@@ -134,9 +105,8 @@ export const environment = createEnvironment({
       value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
       key: 'provider',
       cases: {
-        kinde: group({
-          issuerUrl: value({ value: process.env.NEXT_PUBLIC_KINDE_ISSUER_URL, schema: z.url() }),
-          clientSecret: value({ value: process.env.KINDE_CLIENT_SECRET, isServerOnly: true }),
+        live: group({
+          clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }),
         }),
         mock: group({}),
       },
@@ -145,28 +115,33 @@ export const environment = createEnvironment({
 });
 
 environment.auth;
-// { provider: 'kinde'; issuerUrl: string; clientSecret: string } | { provider: 'mock' }
+// { provider: 'live'; clientSecret: string } | { provider: 'mock' }
 
-if (environment.auth.provider === 'kinde') environment.auth.issuerUrl; // string
+if (environment.auth.provider === 'kinde') environment.auth.clientSecret; // string
 ```
 
-- Only the selected case is validated. In `mock` mode, `KINDE_CLIENT_SECRET` may be missing.
-- A value that is not a case fails validation.
+- Only the selected case is validated. In this example: in `mock` mode, `CLIENT_SECRET` may be missing.
+- A value that is not a provided case fails validation.
 - `key` names the discriminant in the result. A case containing it is a type error.
-- Each case is a `group`.
-- `values` can be a `select` too, to make the whole environment a discriminated union.
-- Default the mode in code: `value: process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock'`.
+- Each case must be a `group`.
 
 ## Cross-field rules
 
-`refine` checks rules across values. It gets the parsed, typed values and an `addIssue(path, message)` function. Put it next to the values it checks, on a `group` or `select`; for rules across the whole environment, on the root `group`.
+`refine` checks rules across values. It gets the parsed, typed values and an `addIssue(path, message)` function. You can use it next to the values it checks, on any `group` or `select`.
 
 ```ts
 export const environment = createEnvironment({
   values: group(
     {
       stage: value({ value: process.env.NEXT_PUBLIC_STAGE, schema: z.enum(['preview', 'production']) }),
-      auth: select({ value: process.env.NEXT_PUBLIC_AUTH_PROVIDER, key: 'provider', cases: { kinde: group({}), mock: group({}) } }),
+      auth: select({ 
+        value: process.env.NEXT_PUBLIC_AUTH_PROVIDER, 
+        key: 'provider', 
+        cases: {
+          live: group({ clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }) }),
+          mock: group({}), 
+        },
+      }),
       pool: group(
         {
           min: value({ value: process.env.POOL_MIN, schema: z.coerce.number() }),
@@ -185,32 +160,22 @@ export const environment = createEnvironment({
 });
 ```
 
-- `path` is a dotted path relative to the `refine`, typed as a union of the valid paths (`'stage' | 'auth' | 'auth.provider' | …`).
+- `path` is a dotted path relative to the `refine`, typed as a union of the valid paths (`'stage' | 'auth' | 'auth.provider' | ...`).
 - Issues are reported like any other validation error. Call `addIssue` once per issue.
 - A rule only runs once its own values are valid.
 - On the client, a rule that reads a server-only value is skipped.
 
-## Options
+## Server-only values
 
-| Option | Default | |
-| --- | --- | --- |
-| `values` | | The environment variables: usually a `group`, but any [definition](#values) works |
-| `isServer` | `typeof window === 'undefined'` | Whether server-only values are available |
-| `isDisabled` | `false` | Skip validation (see below) |
-| `onValidationError` | Throws | Called with the `ZodError` |
-| `onAccessError` | Throws | Called with the variable name |
+Secrets must never reach the client. Mark them with `isServerOnly: true` on a `value`, `group` or `select`. On the client, these values are not validated.
 
-### Skipping validation
+Reading a server-only variable on the client throws an error by default. You can change this default behaviour by supplying an `onAccessError` callback to the root config object.
 
-For builds, linting or Docker images where variables aren't set:
+The server is detected with `typeof window === 'undefined'` by default. Override it with the `isServer` option on the root config object.
 
-```ts
-createEnvironment({ isDisabled: process.env.SKIP_ENV_VALIDATION === 'true', values });
-```
+## Validation error handling
 
-Values are returned as raw strings or `undefined`, with `key` set on selects. Types are not adjusted. Server-only values still throw on the client.
-
-### Custom error handling
+By default, a schema validation error is thrown. You can customize this behaviour by supplying an `onValidationError` callback to the root config object:
 
 ```ts
 createEnvironment({
@@ -222,28 +187,12 @@ createEnvironment({
 });
 ```
 
-## Migrating from v2
+## Skipping validation
 
-1. Wrap each `{ value, schema, isServerOnly }` object in `value()`.
-2. Wrap each nested object, and `values` itself, in `group()`.
-3. Plain `process.env.NAME` values stay as they are.
+For builds, linting or Docker images where variables typically aren't set, use the root `isDisabled` option to disable environment variable validation:
 
-```diff
-  createEnvironment({
--   values: {
-+   values: group({
-      nodeEnv: process.env.NODE_ENV,
--     port: { value: process.env.PORT, schema: z.coerce.number() },
-+     port: value({ value: process.env.PORT, schema: z.coerce.number() }),
--     database: {
--       url: { value: process.env.DATABASE_URL, isServerOnly: true },
--     },
--   },
-+     database: group({
-+       url: value({ value: process.env.DATABASE_URL, isServerOnly: true }),
-+     }),
-+   }),
-  });
+```ts
+createEnvironment({ isDisabled: process.env.SKIP_ENV_VALIDATION === 'true', values });
 ```
 
-Behaviour changes: an empty `process.env.NAME` now counts as missing, and `isDisabled` still guards server-only values on the client.
+Values are then returned as raw strings or `undefined`, with `key` set on selects. Types are not adjusted. Server-only values still throw on the client.

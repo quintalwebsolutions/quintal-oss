@@ -18,7 +18,6 @@ describe('createEnvironment', () => {
             schema: z.coerce.number().int().default(4000),
             isServerOnly: true,
           }),
-          shorthand: process.env.SHORTHAND,
           string: value({ value: process.env.STRING }),
           token: value({ value: process.env.TOKEN, isServerOnly: true }),
           isFeatureEnabled: value({
@@ -39,7 +38,6 @@ describe('createEnvironment', () => {
       expectTypeOf(environment).toEqualTypeOf<{
         environment: 'DEVELOPMENT' | 'PREVIEW' | 'PRODUCTION';
         port: number;
-        shorthand: string;
         string: string;
         token: string;
         isFeatureEnabled: boolean;
@@ -54,8 +52,6 @@ describe('createEnvironment', () => {
       createEnvironment({
         values: group({
           undefined: value({ value: undefined }),
-          shorthandUndefined: undefined,
-          shorthandEmptyString: '',
           nested: group({ undefined: value({ value: undefined }) }),
           emptyString: value({ value: '' }),
           emptyStringToNumber: value({ value: '', schema: z.number() }),
@@ -68,10 +64,6 @@ describe('createEnvironment', () => {
       ✖ Invalid input: expected string, received undefined
         → at undefined
       ✖ Invalid input: expected string, received undefined
-        → at shorthandUndefined
-      ✖ Invalid input: expected string, received undefined
-        → at shorthandEmptyString
-      ✖ Invalid input: expected string, received undefined
         → at emptyString
       ✖ Invalid input: expected number, received undefined
         → at emptyStringToNumber
@@ -83,7 +75,7 @@ describe('createEnvironment', () => {
   it('parses (nested) values to the correct type', () => {
     const environment = createEnvironment({
       values: group({
-        string: 'hello world',
+        string: value({ value: 'hello world' }),
         number: value({ value: '42', schema: z.coerce.number().int() }),
         boolean: value({ value: 'true', schema: z.stringbool() }),
         nested: group({
@@ -109,10 +101,10 @@ describe('createEnvironment', () => {
   it('allows any name, including the names of options', () => {
     const environment = createEnvironment({
       values: group({
-        value: 'a',
-        cases: 'b',
-        refine: 'c',
-        mode: group({ schema: 'd', isServerOnly: 'e' }),
+        value: value({ value: 'a' }),
+        cases: value({ value: 'b' }),
+        refine: value({ value: 'c' }),
+        mode: group({ schema: value({ value: 'd' }), isServerOnly: value({ value: 'e' }) }),
       }),
     });
     expect(environment).toEqual({
@@ -123,8 +115,12 @@ describe('createEnvironment', () => {
     });
   });
 
-  it('rejects plain objects', () => {
+  it('rejects plain objects and strings', () => {
     if (false as boolean) {
+      // @ts-expect-error -- use value
+      group({ a: process.env.A });
+      // @ts-expect-error -- use value
+      group({ a: 'a' });
       // @ts-expect-error -- use group
       createEnvironment({ values: { a: 'a' } });
       // @ts-expect-error -- use group
@@ -146,7 +142,7 @@ describe('createEnvironment', () => {
     });
     expect(date.date.getFullYear()).toBe(2026);
 
-    const grouped = createEnvironment({ values: group({ a: 'a' }) });
+    const grouped = createEnvironment({ values: group({ a: value({ value: 'a' }) }) });
     expectTypeOf(grouped).toEqualTypeOf<{ a: string }>();
     expect(grouped).toEqual({ a: 'a' });
   });
@@ -189,7 +185,7 @@ describe('isServerOnly', () => {
     notServerOnly: value({ value: 'world' }),
     nested: group({
       serverOnly: value({ value: '42', schema: z.coerce.number(), isServerOnly: true }),
-      notServerOnly: 'worldNested',
+      notServerOnly: value({ value: 'worldNested' }),
     }),
     serverOnlyGroup: group({ missing: value({ value: undefined }) }, { isServerOnly: true }),
   };
@@ -216,7 +212,7 @@ describe('isServerOnly', () => {
 
     const server = createEnvironment({
       isServer: true,
-      values: group({ ...values, serverOnlyGroup: 'present' }),
+      values: group({ ...values, serverOnlyGroup: value({ value: 'present' }) }),
     });
     expect(server.serverOnly).toBe('hello');
     expect(server.nested.serverOnly).toBe(42);
@@ -250,7 +246,7 @@ describe('select', () => {
           issuerUrl: value({ value: 'https://auth.example.com', schema: z.url() }),
           clientSecret: value({ value: 'secret', isServerOnly: true }),
         }),
-        mock: group({ user: 'mock-user' }),
+        mock: group({ user: value({ value: 'mock-user' }) }),
         broken: group({ required: value({ value: undefined }) }),
       },
     });
@@ -294,7 +290,7 @@ describe('select', () => {
         email: select({
           value: 'smtp',
           key: 'provider',
-          cases: { smtp: group({ host: 'localhost' }), console: group({}) },
+          cases: { smtp: group({ host: value({ value: 'localhost' }) }), console: group({}) },
         }),
       }),
     });

@@ -244,7 +244,7 @@
         "useExplicitLengthCheck": "warn",
         "useExponentiationOperator": "warn",
         "useExportType": "warn",
-        "useExportsLast": "warn",
+        "useExportsLast": "off",
         "useFilenamingConvention": "warn",
         "useForOf": "warn",
         "useFragmentSyntax": "warn",

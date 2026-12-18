@@ -1,159 +1,142 @@
 import { type ZodError, type ZodType, z } from 'zod';
 
-type EnvValue = {
-  /**
-   * The value
-   * @example process.env.NODE_ENV
-   * @example process.env.DATABASE_URL
-   * @example process.env.NEXT_PUBLIC_ENVIRONMENT
-   */
-  value: string | undefined;
-  /**
-   * Zod schema that validates the value of the environment variable.
-   * @defaultValue z.string()
-   */
-  schema?: ZodType;
-  /**
-   * Only make environment variable available for server-side usage.
-   * @defaultValue false
-   */
-  isServerOnly?: boolean;
-};
+import type { GroupNode, Node, SelectNode, UnwrapNode } from './node.ts';
+import { group } from './nodes/group.ts';
 
-type EnvValues = { [key: string]: EnvValue | EnvValues | string | undefined };
-
-type UnwrapEnvValue<TValue> = TValue extends string
-  ? string
-  : TValue extends EnvValue
-    ? TValue extends Required<Pick<EnvValue, 'schema'>>
-      ? ReturnType<TValue['schema']['parse']>
-      : string
-    : TValue extends Record<string, unknown>
-      ? { [TKey in keyof TValue]: UnwrapEnvValue<TValue[TKey]> }
-      : never;
-
-type UnwrapEnvValues<TEnvValues extends EnvValues> = {
-  [TKey in keyof TEnvValues]: UnwrapEnvValue<TEnvValues[TKey]>;
-} & unknown;
-
-type CreateEnvironmentOptions<TEnvValues extends EnvValues> = {
+type CreateEnvironmentOptions<TValues extends Node> = {
+  /** The environment variables: usually a `group`, but any definition works. */
+  values: TValues;
   /**
-   * Whether or not the environment variable validation should be disabled.
-   * Enabling this option will make `createEnvironment` return the unparsed, unvalidated environment variables.
+   * Skip validation and return the raw values.
    * @defaultValue false
    */
   isDisabled?: boolean;
   /**
-   * Whether or not the application is running on the server.
+   * Whether the code is running on the server.
    * @defaultValue typeof window === 'undefined'
    */
   isServer?: boolean;
   /**
    * Called when validation fails.
-   * Default behaviour: throw Error
+   * @defaultValue Throws an error listing every issue
    */
   onValidationError?: (error: ZodError) => never;
   /**
-   * Called when a server-side environment variable is accessed on the client.
-   * Default behaviour: throw Error
+   * Called when a server-only value is read on the client.
+   * @defaultValue Throws an error
    */
   onAccessError?: (variableName: string) => never;
-  /**
-   * The values in the typed environment object.
-   */
-  values: TEnvValues;
 };
 
-function makeValues(values: EnvValues) {
-  return Object.entries(values).reduce(
-    (prev, [name, obj]) => {
-      if (typeof obj === 'string' || typeof obj === 'undefined') prev[name] = obj;
-      else if ('value' in obj) prev[name] = obj.value || undefined;
-      else prev[name] = makeValues(obj);
-      return prev;
-    },
-    {} as Record<string, unknown>,
+/** The case a select picks, or an empty group when its value is not a case. */
+const selectedCase = (node: SelectNode): GroupNode =>
+  Object.entries(node.cases).find(([name]) => name === node.value)?.[1] ?? group({});
+
+/** The children of a group, or of the selected case of a select. */
+const childrenOf = (node: GroupNode | SelectNode) =>
+  node.type === 'group' ? node.children : selectedCase(node).children;
+
+/** The raw values, as returned when validation is disabled. */
+function rawOf(node: Node): unknown {
+  if (node.type === 'value') return node.value;
+  const values = Object.fromEntries(
+    [...childrenOf(node)].map(([name, child]) => [name, rawOf(child)]),
   );
+  return node.type === 'select' ? { [node.key]: node.value, ...values } : values;
 }
 
-function makeSchema(values: EnvValues, isServer: boolean): ZodType {
-  const o = Object.entries(values).reduce(
-    (prev, [name, obj]) => {
-      if (typeof obj === 'string' || typeof obj === 'undefined') prev[name] = z.string();
-      else if ('value' in obj) {
-        if (!obj.isServerOnly || isServer)
-          prev[name] = (obj.schema as ZodType | undefined) ?? z.string();
-      } else prev[name] = makeSchema(obj, isServer);
-      return prev;
-    },
-    {} as Record<string, ZodType>,
-  );
-  return z.object(o);
+function schemaOf(node: Node, isServer: boolean): ZodType {
+  if (node.type === 'value') return node.schema;
+
+  const shape: Record<string, ZodType> =
+    node.type === 'select' ? { [node.key]: z.enum(Object.keys(node.cases)) } : {};
+  for (const [name, child] of childrenOf(node))
+    if (isServer || !child.isServerOnly) shape[name] = schemaOf(child, isServer);
+
+  const object = z.object(shape);
+  return node.type === 'select'
+    ? withRefine(withRefine(object, selectedCase(node), isServer), node, isServer)
+    : withRefine(object, node, isServer);
 }
 
-// biome-ignore lint/nursery/useMaxParams: Internal function
-function createProxy<TEnvValues extends EnvValues>(
-  values: UnwrapEnvValues<TEnvValues>,
-  originalValues: EnvValues,
-  isServer: boolean,
-  onAccessError: (variableName: string) => never,
+/**
+ * Wraps the data of a group or select so reading a server-only value calls `onHidden`.
+ * Without `onHidden` (on the server), nothing is hidden. Other data is returned as is.
+ */
+function guard<TData>(
+  data: unknown,
+  node: Node,
+  onHidden: ((variableName: string) => never) | undefined,
   prefix?: string,
-) {
-  return new Proxy(values, {
-    get(target, prop: string) {
-      const targetValue = originalValues[prop];
-      if (!targetValue) return;
-      if (typeof targetValue === 'string') return targetValue;
+): TData {
+  const children = node.type === 'value' ? undefined : childrenOf(node);
+  const guarded =
+    children && data instanceof Object
+      ? new Proxy(data, {
+          get(target, prop) {
+            const result = Reflect.get(target, prop);
+            const child = typeof prop === 'string' && children.get(prop);
+            if (!child) return result;
 
-      const variableName = prefix ? `${prefix}.${prop}` : prop;
+            const path = prefix ? `${prefix}.${prop}` : prop;
+            if (child.isServerOnly && onHidden) return onHidden(path);
+            return guard(result, child, onHidden, path);
+          },
+        })
+      : data;
+  // The definitions guarantee the shape of `data`.
+  return guarded as TData;
+}
 
-      if (!('value' in targetValue))
-        return createProxy(
-          values[prop] as UnwrapEnvValues<TEnvValues>,
-          originalValues[prop] as EnvValues,
-          isServer,
-          onAccessError,
-          variableName,
-        );
+function withRefine(schema: ZodType, node: GroupNode | SelectNode, isServer: boolean): ZodType {
+  const { refine } = node;
+  if (!refine) return schema;
 
-      if (targetValue.isServerOnly && !isServer) return onAccessError(variableName);
+  // On the client, a rule that reads a server-only value is skipped.
+  const skip = Symbol('skip');
+  const onHidden = isServer
+    ? undefined
+    : () => {
+        throw skip;
+      };
 
-      return target[prop];
-    },
+  return schema.superRefine((data, ctx) => {
+    try {
+      refine(guard(data, node, onHidden), (path, message) =>
+        ctx.addIssue({ code: 'custom', path: path.split('.'), message }),
+      );
+    } catch (e) {
+      if (e !== skip) throw e;
+    }
   });
 }
 
-export function createEnvironment<TEnvValues extends EnvValues>(
-  opts: CreateEnvironmentOptions<TEnvValues>,
-): UnwrapEnvValues<TEnvValues> {
-  const isDisabled = opts.isDisabled ?? false;
+/**
+ * Validates environment variables and returns them as a typed object.
+ * @example createEnvironment({ values: group({ port: value({ value: process.env.PORT, schema: z.coerce.number() }) }) })
+ */
+export function createEnvironment<TValues extends Node>({
+  values,
+  isDisabled = false,
+  isServer = typeof window === 'undefined',
+  onValidationError = (error) => {
+    throw new Error(`❌ Invalid environment variables:\n${z.prettifyError(error)}`);
+  },
+  onAccessError = (variableName) => {
+    throw new Error(
+      `❌ Attempted to access server-side environment variable '${variableName}' on the client`,
+    );
+  },
+}: CreateEnvironmentOptions<TValues>): UnwrapNode<TValues> {
+  const onHidden = isServer ? undefined : onAccessError;
+  if (isDisabled) return guard(rawOf(values), values, onHidden);
 
-  const isServer = opts.isServer ?? typeof window === 'undefined';
-
-  const onValidationError =
-    opts.onValidationError ??
-    ((error) => {
-      throw new Error(`❌ Invalid environment variables:\n${z.prettifyError(error)}`);
-    });
-
-  const onAccessError =
-    opts.onAccessError ??
-    ((variableName) => {
-      throw new Error(
-        `❌ Attempted to access server-side environment variable '${variableName}' on the client`,
-      );
-    });
-
-  const values = makeValues(opts.values);
-  if (isDisabled) return values as UnwrapEnvValues<TEnvValues>;
-
-  const parsed = makeSchema(opts.values, isServer).safeParse(values);
+  const parsed = schemaOf(values, isServer).safeParse(rawOf(values));
   if (!parsed.success) return onValidationError(parsed.error);
-
-  return createProxy(
-    parsed.data as UnwrapEnvValues<TEnvValues>,
-    opts.values,
-    isServer,
-    onAccessError,
-  );
+  return guard(parsed.data, values, onHidden);
 }
+
+// biome-ignore lint/performance/noBarrelFile: The nodes are part of the public API
+export { type GroupNodeOptions, group } from './nodes/group.ts';
+export { type SelectNodeOptions, select } from './nodes/select.ts';
+export { type ValueNodeOptions, value } from './nodes/value.ts';

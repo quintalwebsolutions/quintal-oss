@@ -7,8 +7,8 @@ import { createEnvironment, group, select, value } from '../src/index.ts';
 describe('createEnvironment', () => {
   it('returns a strongly-typed environment object', () => {
     if (false as boolean) {
-      const environment = createEnvironment({
-        values: group({
+      const environment = createEnvironment(
+        group({
           environment: value({
             value: process.env.NEXT_PUBLIC_ENVIRONMENT,
             schema: z.enum(['DEVELOPMENT', 'PREVIEW', 'PRODUCTION']).default('DEVELOPMENT'),
@@ -33,7 +33,7 @@ describe('createEnvironment', () => {
             { isServerOnly: true },
           ),
         }),
-      });
+      );
 
       expectTypeOf(environment).toEqualTypeOf<{
         environment: 'DEVELOPMENT' | 'PREVIEW' | 'PRODUCTION';
@@ -49,8 +49,8 @@ describe('createEnvironment', () => {
 
   it('reports every invalid value at once', () => {
     expect(() =>
-      createEnvironment({
-        values: group({
+      createEnvironment(
+        group({
           undefined: value({ value: undefined }),
           nested: group({ undefined: value({ value: undefined }) }),
           emptyString: value({ value: '' }),
@@ -58,7 +58,7 @@ describe('createEnvironment', () => {
           emptyStringWithDefault: value({ value: '', schema: z.string().default('test') }),
           emptyStringToNumberWithDefault: value({ value: '', schema: z.number().default(42) }),
         }),
-      }),
+      ),
     ).toThrowErrorMatchingInlineSnapshot(`
       [Error: ❌ Invalid environment variables:
       ✖ Invalid input: expected string, received undefined
@@ -73,8 +73,8 @@ describe('createEnvironment', () => {
   });
 
   it('parses (nested) values to the correct type', () => {
-    const environment = createEnvironment({
-      values: group({
+    const environment = createEnvironment(
+      group({
         string: value({ value: 'hello world' }),
         number: value({ value: '42', schema: z.coerce.number().int() }),
         boolean: value({ value: 'true', schema: z.stringbool() }),
@@ -84,7 +84,7 @@ describe('createEnvironment', () => {
           group: group({ boolean: value({ value: 'false', schema: z.stringbool() }) }),
         }),
       }),
-    });
+    );
 
     expect(environment.string).toBe('hello world');
     expect(environment.number).toBe(42);
@@ -99,14 +99,14 @@ describe('createEnvironment', () => {
   });
 
   it('allows any name, including the names of options', () => {
-    const environment = createEnvironment({
-      values: group({
+    const environment = createEnvironment(
+      group({
         value: value({ value: 'a' }),
         cases: value({ value: 'b' }),
         refine: value({ value: 'c' }),
         mode: group({ schema: value({ value: 'd' }), isServerOnly: value({ value: 'e' }) }),
       }),
-    });
+    );
     expect(environment).toEqual({
       value: 'a',
       cases: 'b',
@@ -122,7 +122,7 @@ describe('createEnvironment', () => {
       // @ts-expect-error -- use value
       group({ a: 'a' });
       // @ts-expect-error -- use group
-      createEnvironment({ values: { a: 'a' } });
+      createEnvironment({ a: 'a' });
       // @ts-expect-error -- use group
       group({ nested: { a: 'a' } });
       // @ts-expect-error -- a case is a group
@@ -133,16 +133,16 @@ describe('createEnvironment', () => {
   });
 
   it('accepts a single value or a group as the whole environment', () => {
-    const port = createEnvironment({ values: value({ value: '42', schema: z.coerce.number() }) });
+    const port = createEnvironment(value({ value: '42', schema: z.coerce.number() }));
     expectTypeOf(port).toEqualTypeOf<number>();
     expect(port).toBe(42);
 
-    const date = createEnvironment({
-      values: group({ date: value({ value: '2026-01-01', schema: z.coerce.date() }) }),
-    });
+    const date = createEnvironment(
+      group({ date: value({ value: '2026-01-01', schema: z.coerce.date() }) }),
+    );
     expect(date.date.getFullYear()).toBe(2026);
 
-    const grouped = createEnvironment({ values: group({ a: value({ value: 'a' }) }) });
+    const grouped = createEnvironment(group({ a: value({ value: 'a' }) }));
     expectTypeOf(grouped).toEqualTypeOf<{ a: string }>();
     expect(grouped).toEqual({ a: 'a' });
   });
@@ -155,7 +155,7 @@ describe('createEnvironment', () => {
       nested: group({ number: value({ value: '4242', schema: z.coerce.number().int().max(100) }) }),
     };
 
-    const environment = createEnvironment({ isDisabled: true, values: group(values) });
+    const environment = createEnvironment(group(values), { isDisabled: true });
     expect(environment).toEqual({
       string: 'value',
       number: '42',
@@ -164,7 +164,7 @@ describe('createEnvironment', () => {
     });
 
     expect(() =>
-      createEnvironment({ isDisabled: false, values: group(values) }),
+      createEnvironment(group(values), { isDisabled: false }),
     ).toThrowErrorMatchingInlineSnapshot(`
       [Error: ❌ Invalid environment variables:
       ✖ Invalid string: must include "not"
@@ -191,7 +191,7 @@ describe('isServerOnly', () => {
   };
 
   it('throws when server-only values are read on the client', () => {
-    const client = createEnvironment({ isServer: false, values: group(values) });
+    const client = createEnvironment(group(values), { isServer: false });
     expect(() => client.serverOnly).toThrowErrorMatchingInlineSnapshot(
       `[Error: ❌ Attempted to access server-side environment variable 'serverOnly' on the client]`,
     );
@@ -206,28 +206,27 @@ describe('isServerOnly', () => {
   });
 
   it('validates server-only values on the server', () => {
-    expect(() => createEnvironment({ isServer: true, values: group(values) })).toThrow(
+    expect(() => createEnvironment(group(values), { isServer: true })).toThrow(
       'serverOnlyGroup.missing',
     );
 
-    const server = createEnvironment({
-      isServer: true,
-      values: group({ ...values, serverOnlyGroup: value({ value: 'present' }) }),
-    });
+    const server = createEnvironment(
+      group({ ...values, serverOnlyGroup: value({ value: 'present' }) }),
+      { isServer: true },
+    );
     expect(server.serverOnly).toBe('hello');
     expect(server.nested.serverOnly).toBe(42);
   });
 
   it('still guards server-only values when disabled', () => {
-    const client = createEnvironment({ isDisabled: true, isServer: false, values: group(values) });
+    const client = createEnvironment(group(values), { isDisabled: true, isServer: false });
     expect(client.notServerOnly).toBe('world');
     expect(() => client.serverOnly).toThrow(`'serverOnly'`);
   });
 
   it('calls onAccessError', () => {
-    const client = createEnvironment({
+    const client = createEnvironment(group(values), {
       isServer: false,
-      values: group(values),
       onAccessError: (name) => {
         throw new Error(`custom ${name}`);
       },
@@ -253,7 +252,7 @@ describe('select', () => {
 
   it('narrows to a discriminated union', () => {
     if (false as boolean) {
-      const environment = createEnvironment({ values: group({ auth: auth(process.env.AUTH) }) });
+      const environment = createEnvironment(group({ auth: auth(process.env.AUTH) }));
 
       expectTypeOf(environment.auth).toEqualTypeOf<
         | { mode: 'live'; issuerUrl: string; clientSecret: string }
@@ -268,8 +267,8 @@ describe('select', () => {
   });
 
   it('can be the whole environment', () => {
-    const environment = createEnvironment({
-      values: select({
+    const environment = createEnvironment(
+      select({
         value: 'mock',
         key: 'mode',
         cases: {
@@ -277,7 +276,7 @@ describe('select', () => {
           mock: group({}),
         },
       }),
-    });
+    );
     expectTypeOf(environment).toEqualTypeOf<
       { mode: 'live'; issuerUrl: string } | { mode: 'mock' }
     >();
@@ -285,15 +284,15 @@ describe('select', () => {
   });
 
   it('uses a custom key', () => {
-    const environment = createEnvironment({
-      values: group({
+    const environment = createEnvironment(
+      group({
         email: select({
           value: 'smtp',
           key: 'provider',
           cases: { smtp: group({ host: value({ value: 'localhost' }) }), console: group({}) },
         }),
       }),
-    });
+    );
     expectTypeOf(environment.email).toEqualTypeOf<
       { provider: 'smtp'; host: string } | { provider: 'console' }
     >();
@@ -310,23 +309,21 @@ describe('select', () => {
   });
 
   it('parses each case', () => {
-    expect(
-      createEnvironment({ isServer: true, values: group({ auth: auth('live') }) }).auth,
-    ).toEqual({
+    expect(createEnvironment(group({ auth: auth('live') }), { isServer: true }).auth).toEqual({
       mode: 'live',
       issuerUrl: 'https://auth.example.com',
       clientSecret: 'secret',
     });
-    expect(createEnvironment({ values: group({ auth: auth('mock') }) }).auth).toEqual({
+    expect(createEnvironment(group({ auth: auth('mock') })).auth).toEqual({
       mode: 'mock',
       user: 'mock-user',
     });
   });
 
   it('only validates the selected case', () => {
-    expect(() => createEnvironment({ values: group({ auth: auth('live') }) })).not.toThrow();
+    expect(() => createEnvironment(group({ auth: auth('live') }))).not.toThrow();
     expect(() =>
-      createEnvironment({ values: group({ auth: auth('broken') }) }),
+      createEnvironment(group({ auth: auth('broken') })),
     ).toThrowErrorMatchingInlineSnapshot(`
       [Error: ❌ Invalid environment variables:
       ✖ Invalid input: expected string, received undefined
@@ -336,20 +333,18 @@ describe('select', () => {
 
   it('fails on a value that is not a case', () => {
     expect(() =>
-      createEnvironment({ values: group({ auth: auth('other') }) }),
+      createEnvironment(group({ auth: auth('other') })),
     ).toThrowErrorMatchingInlineSnapshot(`
       [Error: ❌ Invalid environment variables:
       ✖ Invalid option: expected one of "live"|"mock"|"broken"
         → at auth.mode]
     `);
-    expect(() => createEnvironment({ values: group({ auth: auth('') }) })).toThrow('auth.mode');
-    expect(() => createEnvironment({ values: group({ auth: auth('toString') }) })).toThrow(
-      'auth.mode',
-    );
+    expect(() => createEnvironment(group({ auth: auth('') }))).toThrow('auth.mode');
+    expect(() => createEnvironment(group({ auth: auth('toString') }))).toThrow('auth.mode');
   });
 
   it('keeps server-only values inside cases server-only', () => {
-    const client = createEnvironment({ isServer: false, values: group({ auth: auth('live') }) });
+    const client = createEnvironment(group({ auth: auth('live') }), { isServer: false });
     expect(client.auth.mode).toBe('live');
     expect(client.auth.mode === 'live' && client.auth.issuerUrl).toBe('https://auth.example.com');
     expect(
@@ -368,23 +363,17 @@ describe('select', () => {
         cases: { smtp: group({}), console: group({}) },
       }),
     };
-    const client = createEnvironment({ isServer: false, values: group(values) });
+    const client = createEnvironment(group(values), { isServer: false });
     expect(() => client.email).toThrow(`'email'`);
-    expect(() => createEnvironment({ isServer: true, values: group(values) })).toThrow(
-      'email.mode',
-    );
+    expect(() => createEnvironment(group(values), { isServer: true })).toThrow('email.mode');
   });
 
   it('returns raw values with the key when disabled', () => {
-    expect(
-      createEnvironment({ isDisabled: true, values: group({ auth: auth('mock') }) }).auth,
-    ).toEqual({
+    expect(createEnvironment(group({ auth: auth('mock') }), { isDisabled: true }).auth).toEqual({
       mode: 'mock',
       user: 'mock-user',
     });
-    expect(
-      createEnvironment({ isDisabled: true, values: group({ auth: auth('other') }) }).auth,
-    ).toEqual({
+    expect(createEnvironment(group({ auth: auth('other') }), { isDisabled: true }).auth).toEqual({
       mode: 'other',
     });
   });
@@ -406,8 +395,8 @@ describe('refine', () => {
 
   it('receives typed, parsed values at every level', () => {
     const calls: unknown[] = [];
-    createEnvironment({
-      values: group(
+    createEnvironment(
+      group(
         {
           ...base,
           range: group(
@@ -474,7 +463,7 @@ describe('refine', () => {
           },
         },
       ),
-    });
+    );
     expect(calls).toEqual([
       { min: 1, max: 2 },
       { provider: 'smtp', port: 25 },
@@ -504,8 +493,8 @@ describe('refine', () => {
 
   it('reports issues through onValidationError', () => {
     expect(() =>
-      createEnvironment({
-        values: group(
+      createEnvironment(
+        group(
           {
             ...base,
             range: group(
@@ -526,7 +515,7 @@ describe('refine', () => {
             },
           },
         ),
-      }),
+      ),
     ).toThrowErrorMatchingInlineSnapshot(`
       [Error: ❌ Invalid environment variables:
       ✖ Must be <= max
@@ -539,8 +528,8 @@ describe('refine', () => {
   it('only runs once its values are valid', () => {
     let hasRun = false;
     expect(() =>
-      createEnvironment({
-        values: group(
+      createEnvironment(
+        group(
           { ...base, environment: value({ value: 'OTHER', schema: z.enum(['PRODUCTION']) }) },
           {
             refine: () => {
@@ -548,7 +537,7 @@ describe('refine', () => {
             },
           },
         ),
-      }),
+      ),
     ).toThrow();
     expect(hasRun).toBe(false);
   });
@@ -557,19 +546,19 @@ describe('refine', () => {
     const refined = group(base, {
       refine: (values, addIssue) => values.secret && addIssue('secret', 'reached'),
     });
-    expect(() => createEnvironment({ isServer: false, values: refined })).not.toThrow();
-    expect(() => createEnvironment({ isServer: true, values: refined })).toThrow('reached');
+    expect(() => createEnvironment(refined, { isServer: false })).not.toThrow();
+    expect(() => createEnvironment(refined, { isServer: true })).toThrow('reached');
   });
 
   it('rethrows other errors', () => {
     expect(() =>
-      createEnvironment({
-        values: group(base, {
+      createEnvironment(
+        group(base, {
           refine: () => {
             throw new Error('boom');
           },
         }),
-      }),
+      ),
     ).toThrow('boom');
   });
 });

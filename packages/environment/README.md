@@ -59,16 +59,14 @@ Declare each environment variable once, with its schema. Import the validated an
 import { createEnvironment, group, value } from '@quintal/environment';
 import { z } from 'zod';
 
-export const environment = createEnvironment({
-  values: group({
-    nodeEnv: value({ value: process.env.NODE_ENV }),
-    port: value({ value: process.env.PORT, schema: z.coerce.number().int().default(3000) }),
-    isMaintenance: value({ value: process.env.MAINTENANCE, schema: z.stringbool().default(false) }),
-    database: group({
-      url: value({ value: process.env.DATABASE_URL, schema: z.url(), isServerOnly: true }),
-    }),
+export const environment = createEnvironment(group({
+  nodeEnv: value({ value: process.env.NODE_ENV }),
+  port: value({ value: process.env.PORT, schema: z.coerce.number().int().default(3000) }),
+  isMaintenance: value({ value: process.env.MAINTENANCE, schema: z.stringbool().default(false) }),
+  database: group({
+    url: value({ value: process.env.DATABASE_URL, schema: z.url(), isServerOnly: true }),
   }),
-});
+}));
 
 environment.nodeEnv; // string
 environment.port; // number
@@ -99,20 +97,18 @@ Some variables depend on a mode, for example: a real auth provider in production
 ```ts
 import { createEnvironment, group, select, value } from '@quintal/environment';
 
-export const environment = createEnvironment({
-  values: group({
-    auth: select({
-      value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
-      key: 'provider',
-      cases: {
-        live: group({
-          clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }),
-        }),
-        mock: group({}),
-      },
-    }),
+export const environment = createEnvironment(group({
+  auth: select({
+    value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
+    key: 'provider',
+    cases: {
+      live: group({
+        clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }),
+      }),
+      mock: group({}),
+    },
   }),
-});
+}));
 
 environment.auth;
 // { provider: 'live'; clientSecret: string } | { provider: 'mock' }
@@ -130,34 +126,32 @@ if (environment.auth.provider === 'live') environment.auth.clientSecret; // stri
 `refine` checks rules across values. It gets the parsed, typed values and an `addIssue(path, message)` function. You can use it next to the values it checks, on any `group` or `select`.
 
 ```ts
-export const environment = createEnvironment({
-  values: group(
-    {
-      stage: value({ value: process.env.NEXT_PUBLIC_STAGE, schema: z.enum(['preview', 'production']) }),
-      auth: select({
-        value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
-        key: 'provider',
-        cases: {
-          live: group({ clientSecret: value({ value: process.env.CLIENT_SECRET,isServerOnly: true }) }),
-          mock: group({}),
-        },
-      }),
-      pool: group(
-        {
-          min: value({ value: process.env.POOL_MIN, schema: z.coerce.number() }),
-          max: value({ value: process.env.POOL_MAX, schema: z.coerce.number() }),
-        },
-        { refine: (values, addIssue) => values.min > values.max && addIssue('min', 'Must be <= max') },
-      ),
-    },
-    {
-      refine: (values, addIssue) => {
-        if (values.stage === 'production' && values.auth.provider === 'mock')
-          addIssue('auth.provider', 'No mock in production');
+export const environment = createEnvironment(group(
+  {
+    stage: value({ value: process.env.NEXT_PUBLIC_STAGE, schema: z.enum(['preview', 'production']) }),
+    auth: select({
+      value: process.env.NEXT_PUBLIC_AUTH_PROVIDER,
+      key: 'provider',
+      cases: {
+        live: group({ clientSecret: value({ value: process.env.CLIENT_SECRET, isServerOnly: true }) }),
+        mock: group({}),
       },
+    }),
+    pool: group(
+      {
+        min: value({ value: process.env.POOL_MIN, schema: z.coerce.number() }),
+        max: value({ value: process.env.POOL_MAX, schema: z.coerce.number() }),
+      },
+      { refine: (values, addIssue) => values.min > values.max && addIssue('min', 'Must be <= max') },
+    ),
+  },
+  {
+    refine: (values, addIssue) => {
+      if (values.stage === 'production' && values.auth.provider === 'mock')
+        addIssue('auth.provider', 'No mock in production');
     },
-  ),
-});
+  },
+));
 ```
 
 - `path` is a dotted path relative to the `refine`, typed as a union of the valid paths (`'stage' | 'auth' | 'auth.provider' | ...`).
@@ -169,17 +163,16 @@ export const environment = createEnvironment({
 
 Secrets must never reach the client. Mark them with `isServerOnly: true` on a `value`, `group` or `select`. On the client, these values are not validated.
 
-Reading a server-only variable on the client throws an error by default. You can change this default behaviour by supplying an `onAccessError` callback to the root config object.
+Reading a server-only variable on the client throws an error by default. You can change this default behaviour by passing an `onAccessError` callback in the options, the second argument of `createEnvironment`.
 
-The server is detected with `typeof window === 'undefined'` by default. Override it with the `isServer` option on the root config object.
+The server is detected with `typeof window === 'undefined'` by default. Override it with the `isServer` option.
 
 ## Validation error handling
 
-By default, a schema validation error is thrown. You can customize this behaviour by supplying an `onValidationError` callback to the root config object:
+By default, a schema validation error is thrown. You can customize this behaviour by passing an `onValidationError` callback in the options:
 
 ```ts
-createEnvironment({
-  values,
+createEnvironment(values, {
   onValidationError: (error) => {
     console.error(z.prettifyError(error));
     process.exit(1);
@@ -189,10 +182,10 @@ createEnvironment({
 
 ## Skipping validation
 
-For builds, linting or Docker images where variables typically aren't set, use the root `isDisabled` option to disable environment variable validation:
+For builds, linting or Docker images where variables typically aren't set, use the `isDisabled` option to disable environment variable validation:
 
 ```ts
-createEnvironment({ isDisabled: process.env.SKIP_ENV_VALIDATION === 'true', values });
+createEnvironment(values, { isDisabled: process.env.SKIP_ENV_VALIDATION === 'true' });
 ```
 
 Values are then returned as raw strings or `undefined`, with `key` set on selects. Types are not adjusted. Server-only values still throw on the client.

@@ -3,9 +3,7 @@ import { type ZodError, type ZodType, z } from 'zod';
 import type { GroupNode, Node, SelectNode, UnwrapNode } from './node.ts';
 import { group } from './nodes/group.ts';
 
-type CreateEnvironmentOptions<TValues extends Node> = {
-  /** The environment variables: usually a `group`, but any definition works. */
-  values: TValues;
+type CreateEnvironmentOptions = {
   /**
    * Skip validation and return the raw values.
    * @defaultValue false
@@ -113,21 +111,24 @@ function withRefine(schema: ZodType, node: GroupNode | SelectNode, isServer: boo
 
 /**
  * Validates environment variables and returns them as a typed object.
- * @example createEnvironment({ values: group({ port: value({ value: process.env.PORT, schema: z.coerce.number() }) }) })
+ * @param values The root definition: usually a `group`, but any definition works.
+ * @example createEnvironment(group({ port: value({ value: process.env.PORT, schema: z.coerce.number() }) }))
  */
-export function createEnvironment<TValues extends Node>({
-  values,
-  isDisabled = false,
-  isServer = typeof window === 'undefined',
-  onValidationError = (error) => {
-    throw new Error(`❌ Invalid environment variables:\n${z.prettifyError(error)}`);
-  },
-  onAccessError = (variableName) => {
-    throw new Error(
-      `❌ Attempted to access server-side environment variable '${variableName}' on the client`,
-    );
-  },
-}: CreateEnvironmentOptions<TValues>): UnwrapNode<TValues> {
+export function createEnvironment<TValues extends Node>(
+  values: TValues,
+  {
+    isDisabled = false,
+    isServer = typeof window === 'undefined',
+    onValidationError = (error) => {
+      throw new Error(`❌ Invalid environment variables:\n${z.prettifyError(error)}`);
+    },
+    onAccessError = (variableName) => {
+      throw new Error(
+        `❌ Attempted to access server-side environment variable '${variableName}' on the client`,
+      );
+    },
+  }: CreateEnvironmentOptions = {},
+): UnwrapNode<TValues> {
   const onHidden = isServer ? undefined : onAccessError;
   if (isDisabled) return guard(rawOf(values), values, onHidden);
 
